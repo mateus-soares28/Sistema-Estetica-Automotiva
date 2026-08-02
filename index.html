@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoAesthetic - Gestão Premium</title>
+
+
+    <link rel="stylesheet" href="./css/reset.css">
+    <link rel="stylesheet" href="./css/style.css">
+    <link rel="stylesheet" href="./css/responsive.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
+        rel="stylesheet">
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+
+</head>
+
+<body>
+
+    <!-- Barra lateral -->
+    <aside class="sidebar">
+        <div class="brand">
+            <i class='bx bxs-car-garage'></i>
+            <div>
+                <h1>AutoAesthetic</h1>
+                <p>Gestão Premium</p>
+            </div>
+        </div>
+
+        <nav class="nav-menu" id="sidebar-nav">
+            <a href="#" class="nav-item active" data-view="dashboard"><i class='bx bxs-grid-alt'></i> Painel</a>
+            <a href="#" class="nav-item" data-view="agenda"><i class='bx bx-calendar'></i> Agenda</a>
+            <a href="#" class="nav-item" data-view="clientes"><i class='bx bx-user'></i> Clientes</a>
+            <a href="#" class="nav-item" data-view="veiculos"><i class='bx bx-car'></i> Veículos</a>
+            <a href="#" class="nav-item" data-view="servicos"><i class='bx bx-wrench'></i> Serviços</a>
+            <a href="#" class="nav-item" data-view="os"><i class='bx bx-file-blank'></i> Ordens de Serviço</a>
+            <a href="#" class="nav-item" data-view="financeiro"><i class='bx bx-dollar-circle'></i> Financeiro</a>
+            <a href="#" class="nav-item" data-view="relatorios"><i class='bx bx-bar-chart-alt-2'></i> Relatórios</a>
+            <a href="#" class="nav-item" data-view="configuracoes"><i class='bx bx-cog'></i> Configurações</a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="pro-plan-card">
+                <p>Plano Profissional</p>
+                <button class="btn btn-outline"
+                    style="width: 100%; padding: 6px; font-size: 13px; background: white;">Atualizar Plano</button>
+            </div>
+            <a href="#" class="nav-item"><i class='bx bx-user-circle'></i> Meu Perfil</a>
+            <a href="#" class="nav-item"><i class='bx bx-help-circle'></i> Ajuda</a>
+        </div>
+    </aside>
+
+    <!-- Conteúdo principal -->
+    <main class="main-wrapper">
+        <!-- Cabeçalho -->
+        <header class="header">
+            <div class="search-bar">
+                <i class='bx bx-search'></i>
+                <input type="text" placeholder="Pesquisar...">
+            </div>
+
+            <div class="header-actions">
+                <button class="btn btn-outline">Novo Agendamento</button>
+                <button class="btn btn-primary">Nova OS</button>
+                <button class="icon-btn"><i class='bx bx-bell'></i></button>
+                <div class="avatar"><i class='bx bx-user'></i></div>
+            </div>
+        </header>
+
+        <!-- Conteúdo renderizado pelo JavaScript -->
+        <div class="content" id="app-content">
+        </div>
+    </main>
+
+    <script src="./js/script.js"></script>
+</body>
+
+</html>
