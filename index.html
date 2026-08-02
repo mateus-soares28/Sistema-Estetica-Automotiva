@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AutoAesthetic - Gestão Premium</title>
+    <title>Auto Estética - Gestão Premium</title>
 
 
     <link rel="stylesheet" href="./css/reset.css">
@@ -23,11 +23,13 @@
 
     <!-- Barra lateral -->
     <aside class="sidebar">
-        <div class="brand">
-            <i class='bx bxs-car-garage'></i>
-            <div>
-                <h1>AutoAesthetic</h1>
-                <p>Gestão Premium</p>
+        <div class="brand-avatar-wrapper">
+            <div class="brand-avatar" id="sidebar-profile-avatar">
+                <i class='bx bx-user'></i>
+            </div>
+            <div class="sidebar-company">
+                <strong id="sidebar-company-name">Auto Estética</strong>
+                <span>Gestão Premium</span>
             </div>
         </div>
 
@@ -37,10 +39,19 @@
             <a href="#" class="nav-item" data-view="clientes"><i class='bx bx-user'></i> Clientes</a>
             <a href="#" class="nav-item" data-view="veiculos"><i class='bx bx-car'></i> Veículos</a>
             <a href="#" class="nav-item" data-view="servicos"><i class='bx bx-wrench'></i> Serviços</a>
-            <a href="#" class="nav-item" data-view="os"><i class='bx bx-file-blank'></i> Ordens de Serviço</a>
+            <div class="nav-group" data-nav-group="os">
+                <button class="nav-item nav-parent" type="button" data-submenu-toggle="os">
+                    <span><i class='bx bx-file-blank'></i> Ordens de Serviço</span>
+                    <i class='bx bx-chevron-down nav-chevron'></i>
+                </button>
+                <div class="nav-submenu">
+                    <a href="#" class="nav-subitem" data-view="os">Ordens abertas</a>
+                    <a href="#" class="nav-subitem" data-view="osFinalizadas">Ordens finalizadas</a>
+                </div>
+            </div>
             <a href="#" class="nav-item" data-view="financeiro"><i class='bx bx-dollar-circle'></i> Financeiro</a>
             <a href="#" class="nav-item" data-view="relatorios"><i class='bx bx-bar-chart-alt-2'></i> Relatórios</a>
-            <a href="#" class="nav-item" data-view="configuracoes"><i class='bx bx-cog'></i> Configurações</a>
+            <a href="#" class="nav-item" data-view="empresa"><i class='bx bx-user'></i> Empresa</a>
         </nav>
 
         <div class="sidebar-footer">
@@ -49,8 +60,15 @@
                 <button class="btn btn-outline"
                     style="width: 100%; padding: 6px; font-size: 13px; background: white;">Atualizar Plano</button>
             </div>
-            <a href="#" class="nav-item"><i class='bx bx-user-circle'></i> Meu Perfil</a>
-            <a href="#" class="nav-item"><i class='bx bx-help-circle'></i> Ajuda</a>
+            <a href="#" class="nav-item" data-target-view="suporte"><i class='bx bx-help-circle'></i> Ajuda</a>
+        </div>
+
+        <div class="brand">
+            <i class='bx bxs-car-garage'></i>
+            <div>
+                <h1 id="sidebar-brand-name">Auto Estética</h1>
+                <p>Gestão Premium</p>
+            </div>
         </div>
     </aside>
 
@@ -58,16 +76,43 @@
     <main class="main-wrapper">
         <!-- Cabeçalho -->
         <header class="header">
-            <div class="search-bar">
-                <i class='bx bx-search'></i>
-                <input type="text" placeholder="Pesquisar...">
-            </div>
+
 
             <div class="header-actions">
-                <button class="btn btn-outline">Novo Agendamento</button>
-                <button class="btn btn-primary">Nova OS</button>
+                <button class="btn btn-primary">Nova Ordem de Serviço</button>
+                <button class="icon-btn header-menu-toggle" id="header-menu-toggle"><i class='bx bx-menu'></i></button>
                 <button class="icon-btn"><i class='bx bx-bell'></i></button>
-                <div class="avatar"><i class='bx bx-user'></i></div>
+                
+            </div>
+
+            <div class="header-menu" id="header-menu" aria-hidden="true">
+                <div class="header-menu-card">
+                    <div class="header-menu-title">
+                        <div>
+                            <span class="section-label">Menu do Usuário</span>
+                            <h3>Informações da Conta</h3>
+                        </div>
+                    </div>
+                    <div class="header-menu-info">
+                        <div class="user-card-avatar"><i class='bx bx-user-circle'></i></div>
+                        <div>
+                            <strong id="menu-user-name">Usuário</strong>
+                            <span id="menu-user-role">Cargo</span>
+                            <a href="#" id="menu-user-email">email@empresa.com</a>
+                        </div>
+                    </div>
+                    <div class="header-menu-section">
+                        <span class="header-menu-section-title">Opções de Gerenciamento</span>
+                        <a href="#" class="header-menu-link" data-target-view="perfil">Meu Perfil</a>
+                        <a href="#" class="header-menu-link" data-target-view="empresa">Configurações da Estética</a>
+                        <a href="#" class="header-menu-link" data-target-view="equipe">Gerenciar Equipe</a>
+                        <a href="#" class="header-menu-link" data-target-view="planos">Planos e Faturamento</a>
+                        <a href="#" class="header-menu-link" data-target-view="suporte">Suporte / Ajuda</a>
+                    </div>
+                    <div class="header-menu-footer">
+                        <button class="btn btn-outline" id="header-logout-btn">Sair</button>
+                    </div>
+                </div>
             </div>
         </header>
 

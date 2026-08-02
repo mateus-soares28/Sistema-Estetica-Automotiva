@@ -10,6 +10,17 @@ const DataStore = {
             currentView: 'dashboard',
             selectedDate: today,
             agendaViewMode: 'semana',
+            user: {
+                nome: '',
+                cargo: '',
+                email: '',
+                telefone: '',
+                photo: '',
+                twoFactorEnabled: false,
+                notificacoesEmail: false,
+                notificacoesAgenda: false,
+                notificacoesWhatsApp: false
+            },
             filters: {
                 clientes: { busca: '', status: 'todos', ordem: 'recentes' },
                 veiculos: { status: 'todos', ordem: 'recentes' },
@@ -82,6 +93,10 @@ const DataStore = {
                 ...initialState.empresa,
                 ...(state.empresa || {})
             },
+            user: {
+                ...initialState.user,
+                ...(state.user || {})
+            },
             clientes: this.safeArray(state.clientes),
             veiculos: this.safeArray(state.veiculos),
             servicos: this.safeArray(state.servicos),
@@ -103,8 +118,11 @@ const DataStore = {
 const MicroSaaS = {
     async init() {
         this.state = await DataStore.load();
+        this.state = this.cleanOrphanFinancialEntries(this.state);
+        await DataStore.save(this.state);
         this.bindEvents();
         this.render();
+        this.updateSidebarCompanyName();
     },
 
     async navigate(viewName) {
@@ -114,7 +132,7 @@ const MicroSaaS = {
     },
 
     bindEvents() {
-        document.querySelectorAll('#sidebar-nav .nav-item').forEach((item) => {
+        document.querySelectorAll('#sidebar-nav [data-view]').forEach((item) => {
             item.addEventListener('click', (event) => {
                 event.preventDefault();
                 const view = event.currentTarget.dataset.view;
@@ -124,9 +142,29 @@ const MicroSaaS = {
             });
         });
 
+        document.querySelectorAll('[data-submenu-toggle]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const group = button.closest('.nav-group');
+                group?.classList.toggle('open');
+            });
+        });
+
         document.querySelector('.header .btn-primary').addEventListener('click', () => {
             this.navigate('os').then(() => this.openOSModal());
         });
+
+        // Delegated handler: funciona mesmo que o botão seja criado depois do bind
+        document.addEventListener('click', async (event) => {
+            const btn = event.target.closest && event.target.closest('.btn-date');
+            if (!btn) return;
+
+            // Atualiza data selecionada para hoje e abre a agenda no modo dia
+            await DataStore.update((state) => ({ ...state, selectedDate: this.todayISO(), agendaViewMode: 'dia' }));
+            await this.navigate('agenda');
+        });
+
+        this.bindHeaderMenu();
+        this.updateSidebarProfileAvatar();
     },
 
     render() {
@@ -139,9 +177,14 @@ const MicroSaaS = {
             veiculos: () => this.renderVeiculosView(),
             servicos: () => this.renderServicosView(),
             os: () => this.renderOrdensServicoView(),
+            osFinalizadas: () => this.renderOSFinalizadasView(),
             financeiro: () => this.renderFinanceiroView(),
             relatorios: () => this.renderPlaceholder('Relatórios'),
-            configuracoes: () => this.renderPlaceholder('Configurações')
+            empresa: () => this.renderEmpresaView(),
+            perfil: () => this.renderPerfilView(),
+            equipe: () => this.renderPlaceholder('Gerenciar Equipe', 'Cadastre e defina permissões para outros funcionários.'),
+            planos: () => this.renderPlaceholder('Planos e Faturamento', 'Gerencie assinatura, notas fiscais e upgrades de recursos.'),
+            suporte: () => this.renderPlaceholder('Suporte / Ajuda', 'Acesse tutoriais e suporte técnico.')
         };
 
         const renderView = views[this.state.currentView] || views.dashboard;
@@ -149,8 +192,14 @@ const MicroSaaS = {
     },
 
     updateActiveNav() {
-        document.querySelectorAll('.nav-item').forEach((item) => {
+        document.querySelectorAll('.nav-item, .nav-subitem').forEach((item) => {
             item.classList.toggle('active', item.dataset.view === this.state.currentView);
+        });
+
+        document.querySelectorAll('.nav-group').forEach((group) => {
+            const hasActiveChild = Boolean(group.querySelector(`[data-view="${this.state.currentView}"]`));
+            group.classList.toggle('open', hasActiveChild);
+            group.querySelector('.nav-parent')?.classList.toggle('active', hasActiveChild);
         });
     },
 
@@ -163,39 +212,19 @@ const MicroSaaS = {
             <div class="page-header">
                 <div>
                     <h2>Painel</h2>
-                    <p>${empresaPreenchida ? `Resumo operacional de ${this.escapeHTML(this.state.empresa.nome)}.` : 'Configure os dados da empresa para iniciar o uso do sistema.'}</p>
+                    <p>${empresaPreenchida ? `Resumo operacional de ${this.escapeHTML(this.state.empresa.nome)}.` : 'Configure os dados da empresa no menu Empresa para iniciar o uso do sistema.'}</p>
                 </div>
                 <button class="btn-date"><i class='bx bx-calendar'></i> Hoje</button>
             </div>
-
-            <div class="setup-card">
-                <div>
-                    <span class="section-label">Configuração inicial</span>
-                    <h3>Dados da empresa</h3>
-                    <p>Essas informações serão preenchidas pela empresa que adquirir o sistema.</p>
-                </div>
-                <form class="company-form" id="company-form">
-                    <label>Nome da empresa
-                        <input type="text" name="nome" placeholder="Ex.: Estética Automotiva Premium" value="${this.escapeHTML(this.state.empresa.nome)}">
-                    </label>
-                    <label>Telefone
-                        <input type="tel" name="telefone" placeholder="(00) 00000-0000" value="${this.escapeHTML(this.state.empresa.telefone)}">
-                    </label>
-                    <label>Cidade
-                        <input type="text" name="cidade" placeholder="Cidade/UF" value="${this.escapeHTML(this.state.empresa.cidade)}">
-                    </label>
-                    <label>Responsável
-                        <input type="text" name="responsavel" placeholder="Nome do responsável" value="${this.escapeHTML(this.state.empresa.responsavel)}">
-                    </label>
-                    <button class="btn btn-primary" type="submit">Salvar Dados</button>
-                </form>
-            </div>
+            ${!empresaPreenchida ? `<div class="dashboard-banner"><p>Os dados da empresa ainda não foram preenchidos. Acesse Empresa para configurar sua empresa e vincular seus registros ao sistema.</p><button class="btn btn-primary" type="button" data-target-view="empresa">Configurar Empresa</button></div>` : ''}
 
             <div class="stats-grid">
-                ${this.renderStatCard('bx-calendar-event', 'Agendamentos', metrics.agendamentosHoje, 'Hoje')}
-                ${this.renderStatCard('bx-user', 'Clientes', this.state.clientes.length, 'Cadastrados')}
-                ${this.renderStatCard('bx-car', 'Veículos', this.state.veiculos.length, 'Cadastrados')}
-                ${this.renderStatCard('bx-file', 'Ordens de Serviço', this.state.ordensServico.length, 'Abertas')}
+                ${this.renderStatCard('bx-calendar-event', 'Agendamentos', metrics.agendamentosHoje, 'Hoje', 'agenda')}
+                ${this.renderStatCard('bx-user', 'Clientes', this.state.clientes.length, 'Cadastrados', 'clientes')}
+                ${this.renderStatCard('bx-check-circle', 'Ordens Finalizadas', metrics.ordensFinalizadas, 'Finalizadas', 'osFinalizadas')}
+                ${this.renderStatCard('bx-file', 'Ordens em Aberto', metrics.ordensAbertas, 'Ativas', 'os')}
+                ${this.renderStatCard('bx-wallet', 'Receita Mensal', metrics.receitaMensal, 'Ativa', 'financeiro')}
+                ${this.renderStatCard('bx-line-chart', 'Lucro Estimado', metrics.lucroEstimado, 'Fluxo', 'financeiro')}
             </div>
 
             <div class="main-grid">
@@ -233,6 +262,50 @@ const MicroSaaS = {
     },
 
     bindDashboardEvents() {
+        this.bindTargetLinks();
+    },
+
+    renderEmpresaView() {
+        const content = document.getElementById('app-content');
+        const empresa = this.state.empresa;
+
+        content.innerHTML = `
+            <div class="page-header">
+                <div>
+                    <h2>Empresa</h2>
+                    <p>Preencha os dados da empresa para utilizar o sistema com informações vinculadas.</p>
+                </div>
+            </div>
+
+            <div class="setup-card">
+                <div>
+                    <span class="section-label">Configuração da empresa</span>
+                    <h3>Dados da empresa</h3>
+                    <p>Essas informações serão usadas em orçamentos, OS e relatórios fiscais.</p>
+                </div>
+                <form class="company-form" id="company-form">
+                    <label>Nome da empresa
+                        <input type="text" name="nome" placeholder="Ex.: Estética Automotiva Premium" value="${this.escapeHTML(empresa.nome)}">
+                    </label>
+                    <label>Telefone
+                        <input type="tel" name="telefone" placeholder="(00) 00000-0000" value="${this.escapeHTML(empresa.telefone)}">
+                    </label>
+                    <label>Cidade
+                        <input type="text" name="cidade" placeholder="Cidade/UF" value="${this.escapeHTML(empresa.cidade)}">
+                    </label>
+                    <label>Responsável
+                        <input type="text" name="responsavel" placeholder="Nome do responsável" value="${this.escapeHTML(empresa.responsavel)}">
+                    </label>
+                    <button class="btn btn-primary" type="submit">Salvar Dados</button>
+                </form>
+            </div>
+        `;
+
+        this.bindCompanyForm();
+        this.bindTargetLinks();
+    },
+
+    bindCompanyForm() {
         document.getElementById('company-form').addEventListener('submit', async (event) => {
             event.preventDefault();
             const formData = new FormData(event.currentTarget);
@@ -247,10 +320,9 @@ const MicroSaaS = {
                 }
             }));
 
-            this.renderDashboard();
+            this.updateSidebarCompanyName();
+            this.renderEmpresaView();
         });
-
-        this.bindTargetLinks();
     },
 
     renderAgendaView() {
@@ -608,6 +680,8 @@ const MicroSaaS = {
 
         document.querySelector('[data-open-modal="os"]').addEventListener('click', () => this.openOSModal());
         this.bindFilters();
+        this.bindOSSummaryActions();
+        this.bindOSActions();
     },
 
     renderOSTable(ordens) {
@@ -622,17 +696,19 @@ const MicroSaaS = {
                             <th>Serviço</th>
                             <th>Situação</th>
                             <th class="text-right">Valor</th>
+                            <th class="text-center">Excluir</th>
                         </tr>
                     </thead>
                     <tbody>
                         ${ordens.map((ordem) => `
                             <tr>
-                                <td><span class="os-code">${this.escapeHTML(ordem.numero)}</span></td>
+                                <td><span class="os-code os-code-clickable" role="button" data-os-summary="${ordem.id}">${this.escapeHTML(ordem.numero)}</span></td>
                                 <td>${this.escapeHTML(this.getClienteName(ordem.clienteId))}</td>
                                 <td>${this.escapeHTML(this.getVeiculoName(ordem.veiculoId))}</td>
                                 <td>${this.escapeHTML(this.getServicoName(ordem.servicoId))}</td>
                                 <td><span class="status ${this.getStatusClass(ordem.status)}">${this.escapeHTML(ordem.status)}</span></td>
                                 <td class="value">${this.formatCurrency(Number(ordem.valor || 0))}</td>
+                                <td class="text-center"><button class="icon-action" type="button" data-delete-os="${ordem.id}" title="Excluir ordem"><i class='bx bx-trash'></i></button></td>
                             </tr>
                         `).join('')}
                     </tbody>
@@ -641,8 +717,650 @@ const MicroSaaS = {
         `;
     },
 
+    bindOSSummaryActions() {
+        document.querySelectorAll('[data-os-summary]').forEach((element) => {
+            element.addEventListener('click', (event) => {
+                const ordemId = event.currentTarget.dataset.osSummary;
+                const ordem = this.state.ordensServico.find((item) => item.id === ordemId);
+                if (ordem) {
+                    this.openOSResumoModal(ordem);
+                }
+            });
+        });
+    },
+
+    bindOSActions() {
+        document.querySelectorAll('[data-delete-os]').forEach((button) => {
+            button.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                const ordemId = button.dataset.deleteOs;
+                const ordem = this.state.ordensServico.find((item) => item.id === ordemId);
+                const confirmarExclusao = window.confirm(`Deseja realmente excluir a ordem ${ordem?.numero || ''}? Essa ação não pode ser desfeita.`);
+
+                if (!confirmarExclusao) {
+                    return;
+                }
+
+                await DataStore.update((state) => ({
+                    ...state,
+                    ordensServico: state.ordensServico.filter((item) => item.id !== ordemId),
+                    agendamentos: state.agendamentos.filter((item) => item.linkedOsId !== ordemId && item.id !== ordem?.linkedAgendamentoId),
+                    financeiro: {
+                        ...state.financeiro,
+                        receitas: state.financeiro.receitas.filter((item) => !this.isRevenueLinkedToOrder(item, ordem))
+                    }
+                }));
+
+                this.render();
+            });
+        });
+    },
+
+    openOSResumoModal(ordem) {
+        const servicos = (ordem.servicoIds || [])
+            .map((id) => this.state.servicos.find((servico) => servico.id === id))
+            .filter(Boolean);
+        const subtotal = Number(ordem.subtotal || servicos.reduce((acc, servico) => acc + Number(servico.valor || 0), 0));
+        const desconto = Number(ordem.desconto || 0);
+        const total = Number(ordem.valor || subtotal - desconto);
+        const isFinalized = String(ordem.status || '').toLowerCase().includes('concl') || String(ordem.status || '').toLowerCase().includes('final');
+
+        this.openModal('os-summary', `Resumo ${ordem.numero}`, `
+            <div class="os-summary-content">
+                <div class="summary-row summary-header">
+                    <div>
+                        <h3>${this.escapeHTML(ordem.numero)}</h3>
+                        <p><strong>Situação:</strong> ${this.escapeHTML(ordem.status)}</p>
+                    </div>
+                    <div class="summary-actions">
+                        <button class="btn btn-secondary" type="button" data-close-modal>Fechar</button>
+                        ${!isFinalized ? `<button class="btn btn-success" type="button" data-finalize-os>Finalizar OS</button>` : `<button class="btn btn-warning" type="button" data-reopen-os>Reabrir OS</button>`}
+                        <button class="btn btn-primary" type="button" data-print-os>Imprimir / Salvar PDF</button>
+                    </div>
+                </div>
+
+                <div class="summary-grid">
+                    <div class="summary-card">
+                        <strong>Cliente</strong>
+                        <span>${this.escapeHTML(this.getClienteName(ordem.clienteId))}</span>
+                    </div>
+                    <div class="summary-card">
+                        <strong>Veículo</strong>
+                        <span>${this.escapeHTML(ordem.veiculoNome || this.getVeiculoName(ordem.veiculoId))}</span>
+                    </div>
+                    <div class="summary-card">
+                        <strong>Previsão</strong>
+                        <span>${this.escapeHTML(ordem.previsao || '')}</span>
+                    </div>
+                    <div class="summary-card">
+                        <strong>Data atendimento</strong>
+                        <span>${this.escapeHTML(ordem.data || '')} ${this.escapeHTML(ordem.hora || '')}</span>
+                    </div>
+                </div>
+
+                <div class="summary-section">
+                    <strong>Serviços</strong>
+                    <ul class="summary-service-list">
+                        ${servicos.map((servico) => `
+                            <li>${this.escapeHTML(servico.nome)} - ${this.formatCurrency(Number(servico.valor || 0))}</li>
+                        `).join('')}
+                    </ul>
+                </div>
+
+                <div class="summary-financial">
+                    <div><span>Subtotal</span><strong>${this.formatCurrency(subtotal)}</strong></div>
+                    <div><span>Desconto</span><strong>${this.formatCurrency(desconto)}</strong></div>
+                    <div><span>Total</span><strong>${this.formatCurrency(total)}</strong></div>
+                </div>
+
+                <div class="summary-section">
+                    <strong>Observações</strong>
+                    <p>${this.escapeHTML(ordem.observacoes || 'Nenhuma observação registrada.')}</p>
+                </div>
+                <p class="summary-note">Use o botão de impressão para gerar um PDF ou enviar para a impressora.</p>
+            </div>
+        `);
+
+        document.querySelector('[data-print-os]')?.addEventListener('click', () => window.print());
+        document.querySelector('[data-finalize-os]')?.addEventListener('click', async () => {
+            await this.finalizeOrdemServico(ordem);
+            this.closeModal();
+            await this.navigate('osFinalizadas');
+        });
+        document.querySelector('[data-reopen-os]')?.addEventListener('click', async () => {
+            await this.reopenOrdemServico(ordem);
+            this.closeModal();
+            await this.navigate('os');
+        });
+    },
+
+    async finalizeOrdemServico(ordem) {
+        await DataStore.update((state) => {
+            const ordemFinalizada = {
+                ...ordem,
+                status: 'concluída',
+                concluidaEm: this.todayISO()
+            };
+
+            const updatedOrdens = state.ordensServico.map((item) => item.id === ordem.id ? ordemFinalizada : item);
+            const updatedAgendamentos = state.agendamentos.map((item) => {
+                if (item.linkedOsId === ordem.id || item.id === ordem.linkedAgendamentoId) {
+                    return { ...item, status: this.getAgendamentoStatusFromOs('concluída') };
+                }
+                return item;
+            });
+
+            const receitaJaRegistrada = state.financeiro.receitas.some((item) => item.origemId === ordem.id || item.descricao?.includes(ordem.numero));
+            const receitas = receitaJaRegistrada ? state.financeiro.receitas : [
+                ...state.financeiro.receitas,
+                {
+                    id: this.createId('rec'),
+                    origemId: ordem.id,
+                    descricao: `Faturamento ${ordem.numero}`,
+                    valor: Number(ordem.valor || 0),
+                    data: this.todayISO(),
+                    criadoEm: new Date().toISOString()
+                }
+            ];
+
+            return {
+                ...state,
+                ordensServico: updatedOrdens,
+                agendamentos: updatedAgendamentos,
+                financeiro: {
+                    ...state.financeiro,
+                    receitas
+                }
+            };
+        });
+    },
+
+    async reopenOrdemServico(ordem) {
+        await DataStore.update((state) => {
+            const ordemReaberta = {
+                ...ordem,
+                status: 'aberta'
+            };
+
+            const updatedOrdens = state.ordensServico.map((item) => item.id === ordem.id ? ordemReaberta : item);
+            const updatedAgendamentos = state.agendamentos.map((item) => {
+                if (item.linkedOsId === ordem.id || item.id === ordem.linkedAgendamentoId) {
+                    return { ...item, status: this.getAgendamentoStatusFromOs('aberta') };
+                }
+                return item;
+            });
+
+            return {
+                ...state,
+                ordensServico: updatedOrdens,
+                agendamentos: updatedAgendamentos
+            };
+        });
+    },
+
+    renderOSFinalizadasView() {
+        const ordens = this.getFinalizedOS();
+        const content = document.getElementById('app-content');
+
+        content.innerHTML = `
+            <div class="page-header">
+                <div>
+                    <h2>Ordens Finalizadas</h2>
+                    <p>Veja todas as ordens de serviço concluídas e acompanhe o histórico de atendimento.</p>
+                </div>
+            </div>
+
+            <div class="card table-card">
+                ${ordens.length ? this.renderOSTable(ordens) : this.renderEmptyState('Nenhuma ordem finalizada ainda.', 'Finalize uma OS para que ela apareça nesta tela.')}
+            </div>
+        `;
+
+        this.bindOSSummaryActions();
+        this.bindOSActions();
+    },
+
     renderFinanceiroView() {
-        this.renderPlaceholder('Financeiro', 'Área preservada para integrar receitas, despesas e cobranças ao banco de dados.');
+        const content = document.getElementById('app-content');
+        const receitas = this.getFinanceReceitas();
+        const despesas = this.state.financeiro.despesas || [];
+        const totalReceitas = this.sumValues(receitas);
+        const totalDespesas = this.sumValues(despesas);
+        const lucro = totalReceitas - totalDespesas;
+        const receitasMes = this.getMonthlyRevenue();
+        const despesasMes = this.getMonthlyExpenses();
+
+        content.innerHTML = `
+            <div class="page-header">
+                <div>
+                    <h2>Financeiro</h2>
+                    <p>Controle de receitas, despesas e fluxo de caixa da operação.</p>
+                </div>
+                <div class="services-header-actions">
+                    <button class="btn btn-outline" data-finance-type="despesas"><i class='bx bx-minus-circle'></i> Nova Despesa</button>
+                    <button class="btn btn-primary" data-finance-type="receitas"><i class='bx bx-plus-circle'></i> Nova Receita</button>
+                </div>
+            </div>
+
+            <div class="finance-kpi-grid">
+                <div class="finance-kpi-card">
+                    <div class="finance-kpi-header"><span>Receitas</span><i class='bx bx-trending-up'></i></div>
+                    <div class="finance-kpi-value">${this.formatCurrency(totalReceitas)}</div>
+                    <div class="finance-kpi-footer kpi-trend-up">${this.formatCurrency(this.sumValues(receitasMes))} neste mês</div>
+                </div>
+                <div class="finance-kpi-card">
+                    <div class="finance-kpi-header"><span>Despesas</span><i class='bx bx-trending-down'></i></div>
+                    <div class="finance-kpi-value">${this.formatCurrency(totalDespesas)}</div>
+                    <div class="finance-kpi-footer kpi-trend-neutral">${this.formatCurrency(this.sumValues(despesasMes))} neste mês</div>
+                </div>
+                <div class="finance-kpi-card">
+                    <div class="finance-kpi-header"><span>Lucro</span><i class='bx bx-wallet'></i></div>
+                    <div class="finance-kpi-value">${this.formatCurrency(lucro)}</div>
+                    <div class="finance-kpi-footer ${lucro >= 0 ? 'kpi-trend-up' : 'tx-value-neg'}">Resultado geral</div>
+                </div>
+            </div>
+
+            <div class="finance-middle-grid">
+                <div class="chart-card">
+                    <div class="chart-header">
+                        <h3>Faturamento Mensal</h3>
+                        <span class="kpi-trend-neutral">${this.formatCurrency(this.sumValues(receitasMes))}</span>
+                    </div>
+                    ${this.renderChart(receitasMes)}
+                </div>
+
+                <div class="quick-actions-card">
+                    <div class="widget-title">Ações rápidas</div>
+                    <div class="quick-actions-grid">
+                        <button class="quick-action-btn" data-finance-type="receitas">
+                            <i class='bx bx-plus-circle' style="color: var(--success-text);"></i>
+                            Nova Receita
+                        </button>
+                        <button class="quick-action-btn" data-finance-type="despesas">
+                            <i class='bx bx-minus-circle' style="color: var(--danger-text);"></i>
+                            Nova Despesa
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="finance-tables-grid">
+                <div class="card table-card">
+                    <div class="card-header table-card-header">
+                        <h3 class="card-title">Receitas Recentes</h3>
+                    </div>
+                    ${this.renderFinanceTable(receitas, 'Receita', 'receitas')}
+                </div>
+
+                <div class="card table-card">
+                    <div class="card-header table-card-header">
+                        <h3 class="card-title">Despesas Recentes</h3>
+                    </div>
+                    ${this.renderFinanceTable(despesas, 'Despesa', 'despesas')}
+                </div>
+            </div>
+        `;
+
+        document.querySelectorAll('[data-finance-type]').forEach((button) => {
+            button.addEventListener('click', () => this.openFinanceiroModal(button.dataset.financeType));
+        });
+        this.bindFinanceActions();
+    },
+
+    renderFinanceTable(items, fallbackLabel, type) {
+        if (!items.length) {
+            return this.renderEmptyState(`Nenhuma ${fallbackLabel.toLowerCase()} registrada.`, `Use o botão Nova ${fallbackLabel} para lançar valores no financeiro.`);
+        }
+
+        return `
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Descrição</th>
+                            <th>Categoria</th>
+                            <th>Data</th>
+                            <th class="text-right">Valor</th>
+                            <th class="text-center">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${items.slice(-8).reverse().map((item) => `
+                            <tr>
+                                <td>${this.escapeHTML(item.descricao || fallbackLabel)}</td>
+                                <td>${this.escapeHTML(item.categoria || 'Geral')}</td>
+                                <td>${this.escapeHTML(item.data || '')}</td>
+                                <td class="value">${this.formatCurrency(Number(item.valor || 0))}</td>
+                                <td class="text-center">
+                                    <button class="icon-action" type="button" data-edit-finance="${item.id}" data-finance-action-type="${type}" title="Editar ${fallbackLabel.toLowerCase()}"><i class='bx bx-edit'></i></button>
+                                    <button class="icon-action" type="button" data-delete-finance="${item.id}" data-finance-action-type="${type}" title="Excluir ${fallbackLabel.toLowerCase()}"><i class='bx bx-trash'></i></button>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    },
+
+    openFinanceiroModal(type = 'receitas', entry = {}) {
+        const isReceita = type === 'receitas';
+        const title = `${entry.id ? 'Editar' : 'Nova'} ${isReceita ? 'Receita' : 'Despesa'}`;
+
+        this.openModal('financeiro', title, `
+            <form class="modal-form" data-form="financeiro">
+                <input type="hidden" name="type" value="${this.escapeHTML(type)}">
+                <input type="hidden" name="id" value="${this.escapeHTML(entry.id || '')}">
+                <label class="form-span-2">Descrição
+                    <input name="descricao" required placeholder="${isReceita ? 'Ex.: Pagamento de OS' : 'Ex.: Compra de produtos'}" value="${this.escapeHTML(entry.descricao || '')}">
+                </label>
+                <label>Categoria
+                    <input name="categoria" placeholder="${isReceita ? 'Serviços' : 'Suprimentos'}" value="${this.escapeHTML(entry.categoria || '')}">
+                </label>
+                <label>Data
+                    <input type="date" name="data" required value="${this.escapeHTML(entry.data || this.todayISO())}">
+                </label>
+                <label>Valor
+                    <input type="number" min="0" step="0.01" name="valor" required placeholder="0,00" value="${this.escapeHTML(entry.valor ?? '')}">
+                </label>
+                <label>Forma de pagamento
+                    <select name="formaPagamento">
+                        ${this.renderOptions(['pix', 'cartão', 'dinheiro', 'boleto', 'transferência'], entry.formaPagamento || 'pix')}
+                    </select>
+                </label>
+                <div class="modal-actions">
+                    <button class="btn btn-outline" type="button" data-close-modal>Cancelar</button>
+                    <button class="btn btn-primary" type="submit">Salvar Lançamento</button>
+                </div>
+            </form>
+        `);
+
+        this.bindModalForm('financeiro', async (formData) => {
+            const collectionName = formData.get('type');
+            const entryId = formData.get('id') || this.createId(collectionName === 'receitas' ? 'rec' : 'des');
+            const item = {
+                ...entry,
+                id: entryId,
+                descricao: formData.get('descricao').trim(),
+                categoria: formData.get('categoria').trim() || 'Geral',
+                data: formData.get('data'),
+                valor: Number(formData.get('valor') || 0),
+                formaPagamento: formData.get('formaPagamento'),
+                criadoEm: entry.criadoEm || new Date().toISOString(),
+                atualizadoEm: new Date().toISOString()
+            };
+
+            await DataStore.update((state) => {
+                const collection = state.financeiro[collectionName] || [];
+                const exists = collection.some((currentItem) => currentItem.id === entryId);
+
+                return {
+                    ...state,
+                    financeiro: {
+                        ...state.financeiro,
+                        [collectionName]: exists
+                            ? collection.map((currentItem) => currentItem.id === entryId ? item : currentItem)
+                            : [...collection, item]
+                    }
+                };
+            });
+
+            this.closeModal();
+            this.renderFinanceiroView();
+        });
+    },
+
+    bindFinanceActions() {
+        document.querySelectorAll('[data-edit-finance]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const type = button.dataset.financeActionType;
+                const entry = (this.state.financeiro[type] || []).find((item) => item.id === button.dataset.editFinance);
+
+                if (entry) {
+                    this.openFinanceiroModal(type, entry);
+                }
+            });
+        });
+
+        document.querySelectorAll('[data-delete-finance]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const type = button.dataset.financeActionType;
+                const entry = (this.state.financeiro[type] || []).find((item) => item.id === button.dataset.deleteFinance);
+                const label = type === 'receitas' ? 'receita' : 'despesa';
+                const confirmarExclusao = window.confirm(`Deseja realmente excluir esta ${label}?`);
+
+                if (!confirmarExclusao) {
+                    return;
+                }
+
+                await DataStore.update((state) => ({
+                    ...state,
+                    financeiro: {
+                        ...state.financeiro,
+                        [type]: (state.financeiro[type] || []).filter((item) => item.id !== entry?.id)
+                    }
+                }));
+
+                this.renderFinanceiroView();
+            });
+        });
+    },
+
+    renderPerfilView() {
+        const user = this.state.user;
+        const nome = this.escapeHTML(user.nome || 'Nome do usuário');
+        const cargo = this.escapeHTML(user.cargo || 'Cargo / Nível de acesso');
+        const email = this.escapeHTML(user.email || 'email@empresa.com');
+        const telefone = this.escapeHTML(user.telefone || '');
+        const twoFactorEnabled = user.twoFactorEnabled ? 'checked' : '';
+        const notificacoesEmail = user.notificacoesEmail ? 'checked' : '';
+        const notificacoesAgenda = user.notificacoesAgenda ? 'checked' : '';
+        const notificacoesWhatsApp = user.notificacoesWhatsApp ? 'checked' : '';
+
+        document.getElementById('app-content').innerHTML = `
+            <div class="page-header">
+                <div>
+                    <h2>Meu Perfil</h2>
+                    <p>Atualize seus dados pessoais, segurança e preferências de notificações.</p>
+                </div>
+            </div>
+
+            <div class="profile-page">
+                <div class="profile-banner-card">
+                    <div class="profile-avatar-card">
+                        <div class="profile-avatar" aria-label="Avatar do usuário">
+                            <i class='bx bx-user'></i>
+                            <button class="avatar-upload-btn" type="button" title="Alterar Foto"><i class='bx bx-camera'></i></button>
+                        </div>
+                        <div class="profile-banner-info">
+                            <h3>${nome}</h3>
+                            <span class="profile-badge">${cargo}</span>
+                            <p>${email}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-grid">
+                    <div class="profile-card profile-card-wide">
+                        <div class="profile-card-title">Dados Pessoais</div>
+                        <form id="perfil-form">
+                            <div class="profile-field-row">
+                                <label>Nome Completo
+                                    <input type="text" name="nome" value="${this.escapeHTML(user.nome)}" placeholder="Nome completo">
+                                </label>
+                                <label>E-mail principal
+                                    <input type="email" name="email" value="${this.escapeHTML(user.email)}" placeholder="email@empresa.com">
+                                    <small class="form-note">Alterar e-mail pode exigir verificação adicional por segurança.</small>
+                                </label>
+                            </div>
+                            <label>Telefone / WhatsApp
+                                <input type="tel" name="telefone" value="${telefone}" placeholder="(00) 00000-0000">
+                            </label>
+                            <div class="form-actions profile-form-actions">
+                                <button class="btn btn-primary" type="submit">Salvar Alterações</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div class="profile-card">
+                        <div class="profile-card-title">Segurança</div>
+                        <form id="security-form">
+                            <label>Senha Atual
+                                <input type="password" name="senhaAtual" placeholder="Senha atual">
+                            </label>
+                            <label>Nova Senha
+                                <input type="password" id="nova-senha" name="novaSenha" placeholder="Nova senha">
+                            </label>
+                            <label>Confirmar Nova Senha
+                                <input type="password" id="confirmar-senha" name="confirmarSenha" placeholder="Confirmar nova senha">
+                            </label>
+                            <div class="password-strength-row">
+                                <div class="password-strength-label">Força da senha</div>
+                                <div class="password-strength-bar" id="password-strength-bar"></div>
+                                <span id="password-strength-text">Insira uma senha</span>
+                            </div>
+                            <label class="toggle-switch">
+                                <span>Autenticação em Dois Fatores (2FA)</span>
+                                <input type="checkbox" name="twoFactorEnabled" ${twoFactorEnabled}>
+                            </label>
+                        </form>
+                    </div>
+
+                    <div class="profile-card profile-card-wide">
+                        <div class="profile-card-title">Preferências e Notificações</div>
+                        <div class="toggle-list">
+                            <label class="toggle-switch">
+                                <span>Notificações por E-mail</span>
+                                <input type="checkbox" name="notificacoesEmail" ${notificacoesEmail}>
+                            </label>
+                            <label class="toggle-switch">
+                                <span>Alertas de Agenda</span>
+                                <input type="checkbox" name="notificacoesAgenda" ${notificacoesAgenda}>
+                            </label>
+                            <label class="toggle-switch">
+                                <span>Notificações via WhatsApp</span>
+                                <input type="checkbox" name="notificacoesWhatsApp" ${notificacoesWhatsApp}>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        this.bindPerfilEvents();
+        this.bindTargetLinks();
+    },
+
+    bindPerfilEvents() {
+        const perfilForm = document.getElementById('perfil-form');
+        const securityForm = document.getElementById('security-form');
+        const passwordInput = document.getElementById('nova-senha');
+        const strengthBar = document.getElementById('password-strength-bar');
+        const strengthText = document.getElementById('password-strength-text');
+
+        const updateStrength = (value) => {
+            const scoreIndex = Math.min(2, Math.max(0, Math.floor((value.length || 0) / 6)));
+            const score = ['weak', 'medium', 'strong'][scoreIndex];
+            const label = value.length === 0 ? 'Insira uma senha' : score === 'weak' ? 'Fraca' : score === 'medium' ? 'Média' : 'Forte';
+
+            if (strengthBar) {
+                strengthBar.className = 'password-strength-bar';
+                if (value.length > 0) strengthBar.classList.add(score);
+            }
+            if (strengthText) strengthText.textContent = label;
+        };
+
+        passwordInput?.addEventListener('input', (event) => updateStrength(event.currentTarget.value));
+
+        perfilForm?.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+
+            await DataStore.update((state) => ({
+                ...state,
+                user: {
+                    ...state.user,
+                    nome: formData.get('nome').trim(),
+                    email: formData.get('email').trim(),
+                    telefone: formData.get('telefone').trim()
+                }
+            }));
+
+            this.renderPerfilView();
+        });
+
+        securityForm?.addEventListener('change', async (event) => {
+            if (event.target.name === 'twoFactorEnabled') {
+                const enabled = event.target.checked;
+                await DataStore.update((state) => ({
+                    ...state,
+                    user: {
+                        ...state.user,
+                        twoFactorEnabled: enabled
+                    }
+                }));
+            }
+        });
+    },
+
+    updateSidebarProfileAvatar() {
+        const avatar = document.getElementById('sidebar-profile-avatar');
+        const photoUrl = this.state.user.photo;
+        if (!avatar) return;
+
+        if (photoUrl) {
+            avatar.innerHTML = `<img src="${this.escapeHTML(photoUrl)}" alt="Foto do usuário">`;
+        } else {
+            avatar.innerHTML = `<i class='bx bx-user'></i>`;
+        }
+    },
+
+    updateSidebarCompanyName() {
+        const companyName = this.state.empresa.nome || 'Auto Estética';
+        const sidebarCompanyName = document.getElementById('sidebar-company-name');
+        const sidebarBrandName = document.getElementById('sidebar-brand-name');
+
+        if (sidebarCompanyName) {
+            sidebarCompanyName.textContent = companyName;
+        }
+
+        if (sidebarBrandName) {
+            sidebarBrandName.textContent = companyName;
+        }
+    },
+
+    bindHeaderMenu() {
+        const menuToggle = document.getElementById('header-menu-toggle');
+        const headerMenu = document.getElementById('header-menu');
+        const userName = document.getElementById('menu-user-name');
+        const userRole = document.getElementById('menu-user-role');
+        const userEmail = document.getElementById('menu-user-email');
+
+        if (userName) userName.textContent = this.state.user.nome || 'Usuário';
+        if (userRole) userRole.textContent = this.state.user.cargo || 'Cargo';
+        if (userEmail) {
+            userEmail.textContent = this.state.user.email || 'email@empresa.com';
+            userEmail.href = `mailto:${this.state.user.email || 'email@empresa.com'}`;
+        }
+
+        if (!menuToggle || !headerMenu) return;
+
+        menuToggle.addEventListener('click', (event) => {
+            event.stopPropagation();
+            headerMenu.classList.toggle('header-menu-open');
+            headerMenu.setAttribute('aria-hidden', String(!headerMenu.classList.contains('header-menu-open')));
+        });
+
+        document.addEventListener('click', (event) => {
+            if (!headerMenu.contains(event.target) && !menuToggle.contains(event.target)) {
+                headerMenu.classList.remove('header-menu-open');
+                headerMenu.setAttribute('aria-hidden', 'true');
+            }
+        });
+
+        document.getElementById('header-logout-btn')?.addEventListener('click', () => {
+            alert('Logout realizado.');
+            headerMenu.classList.remove('header-menu-open');
+        });
     },
 
     renderPlaceholder(title, text = 'Área preparada para receber cadastro, listagem e integração com banco de dados.') {
@@ -910,11 +1628,19 @@ const MicroSaaS = {
                 return;
             }
 
-            await DataStore.update((state) => ({
-                ...state,
-                agendamentos: state.agendamentos.filter((item) => item.id !== agendamento.id),
-                ordensServico: state.ordensServico.filter((item) => item.id !== agendamento.linkedOsId && item.linkedAgendamentoId !== agendamento.id)
-            }));
+            await DataStore.update((state) => {
+                const linkedOrder = state.ordensServico.find((item) => item.id === agendamento.linkedOsId || item.linkedAgendamentoId === agendamento.id);
+
+                return {
+                    ...state,
+                    agendamentos: state.agendamentos.filter((item) => item.id !== agendamento.id),
+                    ordensServico: state.ordensServico.filter((item) => item.id !== agendamento.linkedOsId && item.linkedAgendamentoId !== agendamento.id),
+                    financeiro: {
+                        ...state.financeiro,
+                        receitas: state.financeiro.receitas.filter((item) => !this.isRevenueLinkedToOrder(item, linkedOrder))
+                    }
+                };
+            });
             this.closeModal();
             this.render();
         });
@@ -1109,9 +1835,10 @@ const MicroSaaS = {
 
             await DataStore.update((state) => {
                 const existingOrdem = state.ordensServico.find((item) => item.id === ordemId);
-                const cliente = this.findClienteByName(this.state.clientes.find((item) => item.id === ordemPayload.clienteId)?.nome || '');
+                const clienteName = this.getClienteName(ordemPayload.clienteId);
                 const existingAgendamento = state.agendamentos.find((item) => item.id === existingOrdem?.agendamentoId || item.linkedOsId === ordemId);
                 const agendamentoId = existingAgendamento?.id || existingOrdem?.agendamentoId || this.createId('age');
+                const servicoText = servicosSelecionados.map((servico) => servico.nome).join(', ') || existingAgendamento?.servico || 'Serviço não informado';
 
                 const nextOrdem = {
                     ...(existingOrdem || {}),
@@ -1128,15 +1855,15 @@ const MicroSaaS = {
                 const nextAgendamento = {
                     ...(existingAgendamento || {}),
                     id: agendamentoId,
-                    cliente: cliente?.nome || existingAgendamento?.cliente || 'Cliente não informado',
+                    cliente: clienteName || existingAgendamento?.cliente || 'Cliente não informado',
                     veiculo: ordemPayload.veiculoNome || existingAgendamento?.veiculo || '',
-                    servico: servicosSelecionados.map((servico) => servico.nome).join(', ') || existingAgendamento?.servico || 'Serviço não informado',
+                    servico: servicoText,
                     data: nextOrdem.data || existingAgendamento?.data || this.todayISO(),
                     hora: nextOrdem.hora || existingAgendamento?.hora || '08:00',
                     status: this.getAgendamentoStatusFromOs(nextOrdem.status),
                     clienteId: ordemPayload.clienteId || existingAgendamento?.clienteId || '',
                     veiculoId: ordemPayload.veiculoId || existingAgendamento?.veiculoId || '',
-                    servicoId: ordemPayload.servicoId || existingAgendamento?.servicoId || '',
+                    servicoId: ordemPayload.servicoId || existingAgendamento?.servicoId || servicoIds[0] || '',
                     valor: Number(ordemPayload.valor || existingAgendamento?.valor || 0),
                     linkedOsId: ordemId,
                     criadoEm: existingAgendamento?.criadoEm || new Date().toISOString()
@@ -1332,36 +2059,98 @@ const MicroSaaS = {
 
     getFilteredOS() {
         const status = this.state.filters.os.status;
-        return this.state.ordensServico.filter((ordem) => status === 'todos' || ordem.status === status);
+        const ordens = this.state.ordensServico.filter((ordem) => !this.isFinalizedStatus(ordem.status));
+
+        if (status === 'todos') {
+            return ordens;
+        }
+
+        return ordens.filter((ordem) => ordem.status === status);
+    },
+
+    getFinalizedOS() {
+        return this.state.ordensServico.filter((ordem) => this.isFinalizedStatus(ordem.status));
+    },
+
+    cleanOrphanFinancialEntries(state) {
+        return {
+            ...state,
+            financeiro: {
+                ...state.financeiro,
+                receitas: this.getFinanceReceitas(state)
+            }
+        };
+    },
+
+    getFinanceReceitas(state = this.state) {
+        return (state.financeiro?.receitas || []).filter((receita) => !this.isOrphanOrderRevenue(receita, state.ordensServico || []));
+    },
+
+    isOrphanOrderRevenue(receita, ordens = this.state.ordensServico) {
+        if (!this.isOrderRevenue(receita)) {
+            return false;
+        }
+
+        return !ordens.some((ordem) => this.isRevenueLinkedToOrder(receita, ordem));
+    },
+
+    isOrderRevenue(receita) {
+        const descricao = String(receita?.descricao || '');
+        return Boolean(receita?.origemId && descricao.includes('OS-')) || /^Faturamento\s+OS-/i.test(descricao);
+    },
+
+    isRevenueLinkedToOrder(receita, ordem) {
+        if (!receita || !ordem) {
+            return false;
+        }
+
+        const descricao = String(receita.descricao || '');
+        return receita.origemId === ordem.id || Boolean(ordem.numero && descricao.includes(ordem.numero));
+    },
+
+    isFinalizedStatus(status = '') {
+        const normalized = String(status || '').toLowerCase();
+        return normalized.includes('concl') || normalized.includes('final');
     },
 
     getDashboardMetrics() {
         const today = this.todayISO();
         const agendamentosHoje = this.state.agendamentos.filter((item) => item.data === today).length;
-        const receitaPrevista = this.sumValues(this.state.financeiro.receitas);
+        const receitaPrevista = this.sumValues(this.getFinanceReceitas());
         const despesas = this.sumValues(this.state.financeiro.despesas);
 
         return {
             agendamentosHoje,
+            ordensFinalizadas: this.getFinalizedOS().length,
+            ordensAbertas: this.state.ordensServico.filter((ordem) => !this.isFinalizedStatus(ordem.status)).length,
             receitaPrevista,
             despesas,
-            lucroEstimado: receitaPrevista - despesas,
-            faturamentoMensal: this.getMonthlyRevenue()
+            lucroEstimado: this.formatCurrency(receitaPrevista - despesas),
+            faturamentoMensal: this.getMonthlyRevenue(),
+            receitaMensal: this.formatCurrency(this.sumValues(this.getMonthlyRevenue()))
         };
     },
 
     getMonthlyRevenue() {
         const month = this.todayISO().slice(0, 7);
-        return this.state.financeiro.receitas.filter((item) => item.data?.startsWith(month));
+        return this.getFinanceReceitas().filter((item) => item.data?.startsWith(month));
+    },
+
+    getMonthlyExpenses() {
+        const month = this.todayISO().slice(0, 7);
+        return this.state.financeiro.despesas.filter((item) => item.data?.startsWith(month));
     },
 
     sumValues(items) {
         return items.reduce((total, item) => total + Number(item.valor || 0), 0);
     },
 
-    renderStatCard(icon, title, value, badgeText) {
+    renderStatCard(icon, title, value, badgeText, targetView = '') {
+        const targetAttr = targetView ? `data-target-view="${targetView}"` : '';
+        const clickableClass = targetView ? ' stat-card-link' : '';
+
         return `
-            <div class="stat-card">
+            <div class="stat-card${clickableClass}" ${targetAttr}>
                 <div class="stat-icon-wrapper"><i class='bx ${icon}'></i></div>
                 <span class="stat-badge badge-neutral">${badgeText}</span>
                 <div class="stat-title">${title}</div>
@@ -1371,14 +2160,33 @@ const MicroSaaS = {
     },
 
     renderChart(receitas) {
-        if (!receitas.length) {
-            return this.renderEmptyState('Nenhum faturamento registrado ainda.', 'Cadastre receitas no módulo financeiro para preencher este gráfico.');
+        const receitasValidas = receitas
+            .map((item) => ({ ...item, valor: Number(item.valor || 0) }))
+            .filter((item) => item.valor > 0);
+
+        if (!receitasValidas.length) {
+            return `
+                <div class="chart-empty-state">
+                    <i class='bx bx-bar-chart-alt-2'></i>
+                    <strong>Nenhum faturamento registrado ainda.</strong>
+                    <span>Cadastre uma receita no Financeiro ou finalize uma OS para preencher este gráfico automaticamente.</span>
+                </div>
+            `;
         }
 
-        const maxValue = Math.max(...receitas.map((item) => Number(item.valor || 0)));
-        const bars = receitas.slice(-6).map((item) => {
-            const height = maxValue ? Math.max((Number(item.valor || 0) / maxValue) * 100, 8) : 8;
-            return `<div class="chart-bar" title="${this.escapeHTML(item.descricao || 'Receita')}" style="height: ${height}%;"></div>`;
+        const recentReceitas = receitasValidas.slice(-6);
+        const maxValue = Math.max(...recentReceitas.map((item) => item.valor));
+        const bars = recentReceitas.map((item, index) => {
+            const height = Math.max((item.valor / maxValue) * 100, 12);
+            const isActive = index === recentReceitas.length - 1 ? ' active' : '';
+
+            return `
+                <div class="chart-bar-column" title="${this.escapeHTML(item.descricao || 'Receita')}">
+                    <span class="chart-value">${this.formatCompactCurrency(item.valor)}</span>
+                    <div class="chart-bar${isActive}" style="height: ${height}%;"></div>
+                    <span class="chart-label">${this.formatShortDate(item.data)}</span>
+                </div>
+            `;
         }).join('');
 
         return `<div class="chart-container">${bars}</div>`;
@@ -1581,6 +2389,27 @@ const MicroSaaS = {
             style: 'currency',
             currency: 'BRL'
         }).format(value);
+    },
+
+    formatCompactCurrency(value) {
+        return new Intl.NumberFormat('pt-BR', {
+            style: 'currency',
+            currency: 'BRL',
+            notation: 'compact',
+            maximumFractionDigits: 1
+        }).format(value);
+    },
+
+    formatShortDate(dateISO = '') {
+        if (!dateISO) {
+            return '--/--';
+        }
+
+        const date = new Date(`${dateISO}T00:00:00`);
+        return new Intl.DateTimeFormat('pt-BR', {
+            day: '2-digit',
+            month: '2-digit'
+        }).format(date);
     },
 
     capitalize(value = '') {
