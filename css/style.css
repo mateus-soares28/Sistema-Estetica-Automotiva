@@ -492,6 +492,10 @@
             box-sizing: border-box;
         }
 
+        .login-page[hidden] {
+            display: none !important;
+        }
+
         .login-card {
             width: min(500px, 100%);
             background-color: var(--surface);
