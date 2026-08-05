@@ -33,6 +33,10 @@ const DataStore = {
                 cidade: '',
                 responsavel: ''
             },
+            auth: {
+                isAuthenticated: false,
+                lastError: ''
+            },
             clientes: [],
             veiculos: [],
             servicos: [],
@@ -188,7 +192,107 @@ const MicroSaaS = {
         };
 
         const renderView = views[this.state.currentView] || views.dashboard;
+
+        if (!this.state.auth?.isAuthenticated) {
+            return this.renderLoginView();
+        }
+
         renderView();
+    },
+
+    renderLoginView() {
+        const content = document.getElementById('app-content');
+        const loginPage = document.getElementById('login-page');
+
+        if (!loginPage || !content) {
+            return;
+        }
+
+        document.body.classList.add('login-active');
+        content.innerHTML = '';
+        loginPage.hidden = false;
+        loginPage.innerHTML = `
+            <div class="login-card">
+                <div class="login-brand">
+                    <h1>Auto Estética</h1>
+                    <p>Gestão Premium para sua empresa. Insira as credenciais fornecidas pelo administrador da plataforma.</p>
+                </div>
+                ${this.state.auth.lastError ? `<div class="login-error">${this.escapeHTML(this.state.auth.lastError)}</div>` : ''}
+                <form class="auth-form" id="login-form">
+                    <label>Usuário
+                        <input type="text" name="username" autocomplete="username" required placeholder="Digite seu usuário">
+                    </label>
+                    <label>Senha
+                        <input type="password" name="password" autocomplete="current-password" required placeholder="Digite sua senha">
+                    </label>
+                    <button class="btn btn-primary" type="submit">Entrar</button>
+                </form>
+                <div class="login-footer">
+                    <p>Credenciais emitidas pelo proprietário da plataforma.</p>
+                </div>
+            </div>
+        `;
+
+        document.getElementById('login-form')?.addEventListener('submit', (event) => this.handleLogin(event));
+    },
+
+    async handleLogin(event) {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const username = formData.get('username')?.toString().trim();
+        const password = formData.get('password')?.toString().trim();
+
+        const validUsers = this.getValidUsers();
+        const matchedUser = validUsers.find((user) => user.username === username && user.password === password);
+
+        if (!matchedUser) {
+            await DataStore.update((state) => ({
+                ...state,
+                auth: {
+                    ...state.auth,
+                    lastError: 'Usuário ou senha incorretos. Verifique as credenciais e tente novamente.'
+                }
+            }));
+            this.renderLoginView();
+            return;
+        }
+
+        await DataStore.update((state) => ({
+            ...state,
+            auth: {
+                isAuthenticated: true,
+                lastError: ''
+            },
+            user: {
+                ...state.user,
+                nome: matchedUser.nome,
+                cargo: matchedUser.cargo,
+                email: matchedUser.email || state.user.email,
+                telefone: matchedUser.telefone || state.user.telefone
+            }
+        }));
+
+        this.initializeAfterLogin();
+    },
+
+    initializeAfterLogin() {
+        document.body.classList.remove('login-active');
+        document.getElementById('login-page').hidden = true;
+        this.updateSidebarCompanyName();
+        this.bindHeaderMenu();
+        this.render();
+    },
+
+    getValidUsers() {
+        return [
+            {
+                username: 'cliente01',
+                password: 'SenhaForte123!',
+                nome: 'Auto Estética Cliente',
+                cargo: 'Administrador',
+                email: 'cliente01@autoestetica.com.br'
+            }
+        ];
     },
 
     updateActiveNav() {
@@ -1357,10 +1461,23 @@ const MicroSaaS = {
             }
         });
 
-        document.getElementById('header-logout-btn')?.addEventListener('click', () => {
-            alert('Logout realizado.');
+        document.getElementById('header-logout-btn')?.addEventListener('click', async () => {
+            await this.handleLogout();
             headerMenu.classList.remove('header-menu-open');
         });
+    },
+
+    async handleLogout() {
+        await DataStore.update((state) => ({
+            ...state,
+            auth: {
+                isAuthenticated: false,
+                lastError: ''
+            }
+        }));
+        document.body.classList.add('login-active');
+        document.getElementById('login-page').hidden = false;
+        this.render();
     },
 
     renderPlaceholder(title, text = 'Área preparada para receber cadastro, listagem e integração com banco de dados.') {
