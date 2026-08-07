@@ -1311,6 +1311,9 @@
         .status.concluido { background-color: var(--success-bg); color: var(--success-text); }
         .status.andamento { background-color: var(--info-bg); color: var(--info-text); }
         .status.agendado { background-color: var(--warning-bg); color: var(--warning-text); }
+        .status.cancelado { background-color: #fee2e2; color: #dc2626; }
+
+        .row-alert { background-color: #fff7ed; }
         
         .card-link {
             font-size: 13px;

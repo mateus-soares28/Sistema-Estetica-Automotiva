@@ -180,6 +180,7 @@ const MicroSaaS = {
             clientes: () => this.renderClientesView(),
             veiculos: () => this.renderVeiculosView(),
             servicos: () => this.renderServicosView(),
+            estoque: () => this.renderEstoqueView(),
             os: () => this.renderOrdensServicoView(),
             osFinalizadas: () => this.renderOSFinalizadasView(),
             financeiro: () => this.renderFinanceiroView(),
@@ -754,6 +755,66 @@ const MicroSaaS = {
                         </div>
                     </div>
                 `).join('')}
+            </div>
+        `;
+    },
+
+    renderEstoqueView() {
+        const content = document.getElementById('app-content');
+        const estoque = this.state.estoque;
+
+        content.innerHTML = `
+            <div class="page-header">
+                <div>
+                    <h2>Estoque</h2>
+                    <p>Controle de produtos e peças.</p>
+                </div>
+                <div class="services-header-actions">
+                    <button class="btn btn-primary" data-open-modal="estoque"><i class='bx bx-plus'></i> Novo Produto</button>
+                </div>
+            </div>
+
+            <div class="card table-card">
+                ${estoque.length ? this.renderEstoqueTable(estoque) : this.renderEmptyState('Nenhum produto cadastrado.', 'Use o botão Novo Produto para registrar o primeiro item.')}
+            </div>
+        `;
+
+        document.querySelector('[data-open-modal="estoque"]')?.addEventListener('click', () => this.openEstoqueModal());
+        if(this.bindEstoqueActions) this.bindEstoqueActions();
+    },
+
+    renderEstoqueTable(estoque) {
+        return `
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Produto</th>
+                            <th>Qtd. Atual</th>
+                            <th>Qtd. Mínima</th>
+                            <th>Valor Unitário</th>
+                            <th class="text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${estoque.map((item) => `
+                            <tr class="${item.qtdAtual <= item.qtdMinima ? 'row-alert' : ''}">
+                                <td>${this.escapeHTML(item.nome)}</td>
+                                <td>
+                                    <span class="status ${item.qtdAtual <= item.qtdMinima ? 'cancelado' : 'concluido'}">
+                                        ${this.escapeHTML(item.qtdAtual)}
+                                    </span>
+                                </td>
+                                <td>${this.escapeHTML(item.qtdMinima)}</td>
+                                <td>${this.formatCurrency(Number(item.valor || 0))}</td>
+                                <td class="text-right">
+                                    <button class="icon-action" data-edit-estoque="${item.id}"><i class='bx bx-edit'></i></button>
+                                    <button class="icon-action" data-delete-estoque="${item.id}"><i class='bx bx-trash'></i></button>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
             </div>
         `;
     },
@@ -1667,6 +1728,35 @@ const MicroSaaS = {
         });
     },
 
+    openEstoqueModal(produto = {}) {
+        this.openModal('estoque', produto.id ? 'Editar Produto' : 'Novo Produto', `
+            <form class="modal-form" data-form="estoque">
+                <input type="hidden" name="id" value="${this.escapeHTML(produto.id || '')}">
+                <label>Nome do Produto<input name="nome" required value="${this.escapeHTML(produto.nome || '')}" placeholder="Ex.: Cera Automotiva"></label>
+                <label>Quantidade Atual<input type="number" min="0" name="qtdAtual" required value="${this.escapeHTML(produto.qtdAtual ?? '')}" placeholder="Ex.: 10"></label>
+                <label>Quantidade Mínima<input type="number" min="0" name="qtdMinima" required value="${this.escapeHTML(produto.qtdMinima ?? '')}" placeholder="Ex.: 2"></label>
+                <label>Valor Unitário<input type="number" min="0" step="0.01" name="valor" value="${this.escapeHTML(produto.valor || '')}" placeholder="0,00"></label>
+                <div class="modal-actions">
+                    <button class="btn btn-outline" type="button" data-close-modal>Cancelar</button>
+                    <button class="btn btn-primary" type="submit">Salvar Produto</button>
+                </div>
+            </form>
+        `);
+
+        this.bindModalForm('estoque', async (formData) => {
+            await this.upsertCollectionItem('estoque', {
+                id: formData.get('id') || this.createId('est'),
+                nome: formData.get('nome').trim(),
+                qtdAtual: Number(formData.get('qtdAtual') || 0),
+                qtdMinima: Number(formData.get('qtdMinima') || 0),
+                valor: Number(formData.get('valor') || 0),
+                criadoEm: new Date().toISOString()
+            });
+            this.closeModal();
+            this.renderEstoqueView();
+        });
+    },
+
     getOsStatusFromAgendamento(status = '') {
         const normalized = String(status).toLowerCase();
 
@@ -2092,6 +2182,26 @@ const MicroSaaS = {
         });
     },
 
+    bindEstoqueActions() {
+        document.querySelectorAll('[data-edit-estoque]').forEach((button) => {
+            button.addEventListener('click', () => {
+                this.openEstoqueModal(this.state.estoque.find((item) => item.id === button.dataset.editEstoque));
+            });
+        });
+
+        document.querySelectorAll('[data-delete-estoque]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const produto = this.state.estoque.find((item) => item.id === button.dataset.deleteEstoque);
+                if (!window.confirm(`Deseja realmente excluir o produto "${produto?.nome || 'selecionado'}"?`)) return;
+                await DataStore.update((state) => ({
+                    ...state,
+                    estoque: state.estoque.filter((item) => item.id !== button.dataset.deleteEstoque)
+                }));
+                this.renderEstoqueView();
+            });
+        });
+    },
+
     bindClientActions() {
         document.querySelectorAll('[data-edit-cliente]').forEach((button) => {
             button.addEventListener('click', () => {
@@ -2334,12 +2444,12 @@ const MicroSaaS = {
     },
 
     renderEstoqueBaixo() {
-        const itensBaixos = this.state.estoque.filter((item) => Number(item.quantidade || 0) <= Number(item.minimo || 0));
+        const itensBaixos = this.state.estoque.filter((item) => Number(item.qtdAtual || 0) <= Number(item.qtdMinima || 0));
 
         if (!itensBaixos.length) {
             return `
                 ${this.renderEmptyState('Nenhum alerta de estoque.', 'Produtos cadastrados com quantidade mínima aparecerão aqui.')}
-                <button class="btn-full" data-target-view="servicos">Cadastrar Itens</button>
+                <button class="btn-full" data-target-view="estoque">Cadastrar Itens</button>
             `;
         }
 
@@ -2348,11 +2458,11 @@ const MicroSaaS = {
                 ${itensBaixos.map((item) => `
                     <li class="alert-item">
                         <span>${this.escapeHTML(item.nome || 'Produto sem nome')}</span>
-                        <span class="qty">${Number(item.quantidade || 0)} un.</span>
+                        <span class="qty">${Number(item.qtdAtual || 0)} un.</span>
                     </li>
                 `).join('')}
             </ul>
-            <button class="btn-full" data-target-view="servicos">Ver Estoque</button>
+            <button class="btn-full" data-target-view="estoque">Ver Estoque</button>
         `;
     },
 
